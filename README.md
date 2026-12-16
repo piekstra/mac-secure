@@ -132,6 +132,10 @@ Command-line tools keep logins on disk, and a login stays valid after the work i
 
 The check reads field names only. It prints the file and the date it last changed, with no value and no account name.
 
+## Post-quantum key exchange
+
+Traffic recorded today can be decrypted later by a quantum computer unless its keys were agreed with a post-quantum method. Current versions of SSH and OpenSSL use one by default when the server supports it. `audit` reports what prevents that: a `KexAlgorithms` line in an SSH client config that leaves none (`ssh-no-post-quantum`), or an `ssh` or OpenSSL too old to have one (`ssh-no-post-quantum`, `openssl-no-post-quantum`). It names the file and line, not the host, and connects to nothing.
+
 ## Trust model
 
 - The installed root job is a root-owned copy in `/usr/local/libexec/mac-secure`, and it reads only root-owned settings. Once it is installed, a process running as you cannot change what it runs. The installer refuses a path whose parents anyone but root can write to.
@@ -178,6 +182,7 @@ Pull requests run on Linux only. The macOS job runs on `main` and on manual runs
 - Not verified: `RelaunchNotification` policy on Edge and Brave. It is the same Chromium policy as Chrome.
 - Without root, `audit` sees only the current user's listening processes.
 - `saved-login` looks only in the places those tools keep logins. A key in any other file is not found; a secret scanner such as [gitleaks](https://github.com/gitleaks/gitleaks) covers that.
+- The post-quantum checks cover key exchange in the first `ssh` and `openssl` on mac-secure's own search path, which `EXTRA_PATH` adds to. Apple's LibreSSL, the `openssl` macOS ships, is not checked, since only a macOS update changes it. The checks do not cover signatures, certificates, browsers, VPNs, what a server accepts, or an SSH config that yours pulls in with `Include`.
 - With `PLAYWRIGHT_BROWSERS_PATH=0`, each copy of Playwright keeps its browsers in its own `node_modules`, which `audit` does not check.
 - `vulns` matches an app by the packages and binaries inside it. A vulnerability in an app's own code is reported only when the database names that app, so an app with no match is not proven clean.
 - `kMDItemLastUsedDate` is unreliable after an app is reinstalled, so `audit` makes no claim about when an app was last used.

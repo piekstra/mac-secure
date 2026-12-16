@@ -1889,3 +1889,64 @@ test_account_that_was_not_created_leaves_no_password_behind() {
   assert_eq 1 $?
   [ ! -e "$PASSWORD_FILE" ] || fail "password left behind"
 }
+
+audit_post_quantum_only() {
+  (
+    # shellcheck source=lib/common.sh
+    . "$REPO/lib/common.sh"
+    # shellcheck source=lib/audit.sh
+    . "$REPO/lib/audit.sh"
+    MS_AUDIT_OUT="$TMP/audit.tsv"
+    : >"$MS_AUDIT_OUT"
+    PATH="$STUBS:$PATH"
+    audit_post_quantum
+    cat "$MS_AUDIT_OUT"
+  )
+}
+
+test_audit_finds_ssh_settings_that_turn_post_quantum_off() {
+  mkdir -p "$HOME/.ssh" "$MS_SSH_ETC/ssh_config.d"
+  cat >"$HOME/.ssh/config" <<'CONFIG'
+Host secret-host
+  KexAlgorithms diffie-hellman-group14-sha1
+  KexAlgorithms = "curve25519-sha256"
+  KexAlgorithms curve25519-sha256 # mlkem768x25519-sha256
+  KexAlgorithms -mlkem*,sntrup*
+  KexAlgorithms -ecdh*,*25519*
+  KexAlgorithms -*
+CONFIG
+  cat >"$MS_SSH_ETC/ssh_config" <<'CONFIG'
+KexAlgorithms +diffie-hellman-group14-sha1
+kexalgorithms=curve25519-sha256,mlkem768x25519-sha256
+KexAlgorithms -sntrup761x25519-sha512
+KexAlgorithms -*nistp*
+KexAlgorithms -mlkem768x25519-sha256,sntrup761x25519-sha512
+# KexAlgorithms curve25519-sha256
+CONFIG
+  echo 'KexAlgorithms ecdh-sha2-nistp256' >"$MS_SSH_ETC/ssh_config.d/old"
+  local out line
+  out=$(audit_post_quantum_only)
+  for line in 2 3 4 5 6 7; do
+    assert_contains "$out" "KexAlgorithms on line $line of ~/.ssh/config"
+  done
+  assert_contains "$out" "KexAlgorithms on line 1 of $MS_SSH_ETC/ssh_config.d/old"
+  assert_not_contains "$out" "$MS_SSH_ETC/ssh_config leaves"
+  assert_not_contains "$out" 'secret-host'
+}
+
+test_audit_finds_tools_too_old_for_post_quantum() {
+  local version
+  stub ssh 'echo curve25519-sha256'
+  assert_contains "$(audit_post_quantum_only)" "The ssh at $STUBS/ssh supports no post-quantum"
+  for version in '1.1.1w  11 Sep 2023' '3.4.0 22 Oct 2024 (Library: OpenSSL 3.4.0 22 Oct 2024)'; do
+    stub openssl "echo 'OpenSSL $version'"
+    assert_contains "$(audit_post_quantum_only)" "The openssl at $STUBS/openssl is OpenSSL ${version%% *}"
+  done
+  stub ssh 'echo mlkem768x25519-sha256'
+  for version in 'OpenSSL 3.5.0 8 Apr 2025' 'OpenSSL 3.10.0 1 Jan 2027' 'OpenSSL 4.1.1 1 Dec 2026' 'LibreSSL 3.3.6'; do
+    stub openssl "echo '$version'"
+    assert_eq "" "$(audit_post_quantum_only)"
+  done
+  stub ssh 'exit 1'
+  assert_eq "" "$(audit_post_quantum_only)"
+}

@@ -512,6 +512,64 @@ audit_saved_logins() {
     "Revoke the token at the index and remove it from the file."
 }
 
+# Prints the line number of each KexAlgorithms setting in an SSH client config that leaves no
+# post-quantum key exchange. A list replaces the defaults, "-" takes names out of them, and "+" and
+# "^" keep them. Names may hold * and ?. Usage: ssh_kex_without_post_quantum <file>
+ssh_kex_without_post_quantum() {
+  awk '
+    function listed(name, list,    parts, n, i, re) {
+      n = split(list, parts, ",")
+      for (i = 1; i <= n; i++) {
+        re = parts[i]
+        gsub(/\./, "[.]", re); gsub(/\*/, ".*", re); gsub(/\?/, ".", re)
+        if (name ~ ("^" re "$")) return 1
+      }
+      return 0
+    }
+    BEGIN { count = split("mlkem768x25519-sha256 sntrup761x25519-sha512 sntrup761x25519-sha512@openssh.com mlkem768nistp256-sha256", names, " ") }
+    tolower($0) ~ /^[ \t]*kexalgorithms[ \t=]/ {
+      list = tolower($0)
+      sub(/^[ \t]*kexalgorithms[ \t]*=?[ \t]*"?/, "", list)
+      sub(/[ \t"\r].*$/, "", list)
+      if (list ~ /^[+^]/) next
+      removes = sub(/^-/, "", list)
+      left = 0
+      # The last name is not in the defaults, so a removal cannot leave it.
+      for (i = 1; i <= count - removes; i++) if (listed(names[i], list) != removes) left = 1
+      if (!left) print NR
+    }' "$1" 2>/dev/null
+}
+
+# Traffic recorded today can be decrypted later by a quantum computer unless its key exchange is
+# post-quantum. Current SSH and OpenSSL use one by default, so this looks for what prevents it. The
+# config is read as text: "ssh -G" would run the commands in a "Match exec" line.
+audit_post_quantum() {
+  local file shown line kex version etc=${MS_SSH_ETC:-/etc/ssh}
+  for file in "$HOME/.ssh/config" "$etc/ssh_config" "$etc/ssh_config.d"/*; do
+    [ -f "$file" ] || continue
+    shown=$file
+    case "$file" in "$HOME"/*) shown="~${file#"$HOME"}" ;; esac
+    for line in $(ssh_kex_without_post_quantum "$file"); do
+      finding low ssh-no-post-quantum "KexAlgorithms on line $line of $shown leaves SSH no post-quantum key exchange for the hosts it covers." \
+        "Remove the line to use the defaults. If a host needs an older algorithm, add it with KexAlgorithms +<name> under that Host."
+    done
+  done
+  # No output means the version could not be asked, not that it lacks support.
+  kex=$(ssh -Q kex 2>/dev/null)
+  case "$kex" in
+    '' | *mlkem* | *sntrup*) ;;
+    *) finding low ssh-no-post-quantum "The ssh at $(command -v ssh) supports no post-quantum key exchange." "Update macOS, or whatever installed that ssh." ;;
+  esac
+  # macOS ships LibreSSL, which only a macOS update changes, so only another OpenSSL is reported.
+  # ML-KEM came with 3.5, and 1.1.1 cannot list its methods, so the version decides.
+  version=$(openssl version 2>/dev/null)
+  case "$version" in
+    "OpenSSL "[0-2].* | "OpenSSL "3.[0-4].*)
+      finding low openssl-no-post-quantum "The openssl at $(command -v openssl) is ${version%% (*}. Post-quantum key exchange starts with OpenSSL 3.5." "Update or remove that copy with whatever installed it. From Homebrew, brew install openssl@3 gives a current one."
+      ;;
+  esac
+}
+
 ms_audit_collect() {
   MS_AUDIT_OUT=$1
   audit_core
@@ -530,6 +588,7 @@ ms_audit_collect() {
   audit_vulns
   audit_eol
   audit_saved_logins
+  audit_post_quantum
 }
 
 # Most severe first.
