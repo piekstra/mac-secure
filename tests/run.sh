@@ -14,7 +14,7 @@ FAILED_NAMES=""
 
 STUBBED_TOOLS="brew npm npx rustup rustc cargo cargo-audit gcloud bun uv claude colima limactl launchctl defaults sudo
 softwareupdate installer pmset curl pkgutil spctl shasum open osascript sysadminctl dscl dseditgroup fdesetup csrutil
-sw_vers socketfilterfw nc profiles systemextensionsctl lsof pkill file xattr grype syft"
+sw_vers socketfilterfw nc profiles systemextensionsctl lsof pkill file xattr grype syft ssh openssl"
 
 # Usage: stub <tool> [script body]. Every stub records its arguments in $CALLS.
 stub() {
@@ -40,6 +40,7 @@ sandbox() {
   export MS_OSASCRIPT="$STUBS/osascript" MS_OPEN="$STUBS/open" MS_FIREWALL="$STUBS/socketfilterfw"
   export MS_ROOT_LIBEXEC="$TMP/libexec" MS_ROOT_LOG="$TMP/macos.log" MS_ROOT_RESULTS="$TMP/root-results.tsv"
   export MS_ROOT_PLIST="$TMP/macos.plist" MS_APPLICATIONS_DIR="$TMP/Applications"
+  export MS_SSH_ETC="$TMP/etc-ssh"
   mkdir -p "$MS_APPLICATIONS_DIR"
   local tool
   for tool in $STUBBED_TOOLS; do

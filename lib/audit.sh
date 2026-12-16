@@ -512,6 +512,53 @@ audit_saved_logins() {
     "Revoke the token at the index and remove it from the file."
 }
 
+# Prints the line number of each KexAlgorithms setting in an SSH client config that leaves no
+# post-quantum key exchange. A list replaces the defaults, "-" takes names out of them, and "+" and
+# "^" keep them. Usage: ssh_kex_without_post_quantum <file>
+ssh_kex_without_post_quantum() {
+  awk '{
+    line = tolower($0)
+    if (line !~ /^[ \t]*kexalgorithms[ \t=]/) next
+    sub(/^[ \t]*kexalgorithms[ \t]*=?[ \t]*"?/, "", line)
+    if (line ~ /^[+^]/) next
+    if (line ~ /^-/) bad = line ~ /^-\*/ || (line ~ /mlkem/ && line ~ /sntrup/)
+    else bad = line !~ /mlkem|sntrup/
+    if (bad) print NR
+  }' "$1" 2>/dev/null
+}
+
+# Traffic recorded today can be decrypted later by a quantum computer unless its key exchange is
+# post-quantum. Current SSH and OpenSSL use one by default, so this looks for what prevents it. The
+# config is read as text: "ssh -G" would run the commands in a "Match exec" line.
+audit_post_quantum() {
+  local file shown line kex kems etc=${MS_SSH_ETC:-/etc/ssh}
+  for file in "$HOME/.ssh/config" "$etc/ssh_config" "$etc/ssh_config.d"/*; do
+    [ -f "$file" ] || continue
+    shown=$file
+    case "$file" in "$HOME"/*) shown="~${file#"$HOME"}" ;; esac
+    for line in $(ssh_kex_without_post_quantum "$file"); do
+      finding low ssh-no-post-quantum "KexAlgorithms on line $line of $shown leaves SSH no post-quantum key exchange for the hosts it covers." \
+        "Remove the line to use the defaults. If a host needs an older algorithm, add it with KexAlgorithms +<name> under that Host."
+    done
+  done
+  # No output means the version could not be asked, not that it lacks support.
+  kex=$(ssh -Q kex 2>/dev/null)
+  case "$kex" in
+    '' | *mlkem* | *sntrup*) ;;
+    *) finding low ssh-no-post-quantum "The ssh at $(command -v ssh) supports no post-quantum key exchange." "Update macOS, or whatever installed that ssh." ;;
+  esac
+  # macOS ships LibreSSL, which only a macOS update changes, so only another OpenSSL is reported.
+  case "$(openssl version 2>/dev/null)" in
+    OpenSSL\ *)
+      kems=$(openssl list -kem-algorithms 2>/dev/null)
+      case "$kems" in
+        '' | *MLKEM* | *ML-KEM*) ;;
+        *) finding low openssl-no-post-quantum "The openssl at $(command -v openssl) supports no post-quantum key exchange, which starts with OpenSSL 3.5." "Update it: brew upgrade openssl@3, or whatever installed that openssl." ;;
+      esac
+      ;;
+  esac
+}
+
 ms_audit_collect() {
   MS_AUDIT_OUT=$1
   audit_core
@@ -530,6 +577,7 @@ ms_audit_collect() {
   audit_vulns
   audit_eol
   audit_saved_logins
+  audit_post_quantum
 }
 
 # Most severe first.
