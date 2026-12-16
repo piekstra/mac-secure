@@ -514,24 +514,37 @@ audit_saved_logins() {
 
 # Prints the line number of each KexAlgorithms setting in an SSH client config that leaves no
 # post-quantum key exchange. A list replaces the defaults, "-" takes names out of them, and "+" and
-# "^" keep them. Usage: ssh_kex_without_post_quantum <file>
+# "^" keep them. Names may hold * and ?. Usage: ssh_kex_without_post_quantum <file>
 ssh_kex_without_post_quantum() {
-  awk '{
-    line = tolower($0)
-    if (line !~ /^[ \t]*kexalgorithms[ \t=]/) next
-    sub(/^[ \t]*kexalgorithms[ \t]*=?[ \t]*"?/, "", line)
-    if (line ~ /^[+^]/) next
-    if (line ~ /^-/) bad = line ~ /^-\*/ || (line ~ /mlkem/ && line ~ /sntrup/)
-    else bad = line !~ /mlkem|sntrup/
-    if (bad) print NR
-  }' "$1" 2>/dev/null
+  awk '
+    function listed(name, list,    parts, n, i, re) {
+      n = split(list, parts, ",")
+      for (i = 1; i <= n; i++) {
+        re = parts[i]
+        gsub(/\./, "[.]", re); gsub(/\*/, ".*", re); gsub(/\?/, ".", re)
+        if (name ~ ("^" re "$")) return 1
+      }
+      return 0
+    }
+    BEGIN { count = split("mlkem768x25519-sha256 sntrup761x25519-sha512 sntrup761x25519-sha512@openssh.com mlkem768nistp256-sha256", names, " ") }
+    tolower($0) ~ /^[ \t]*kexalgorithms[ \t=]/ {
+      list = tolower($0)
+      sub(/^[ \t]*kexalgorithms[ \t]*=?[ \t]*"?/, "", list)
+      sub(/[ \t"\r].*$/, "", list)
+      if (list ~ /^[+^]/) next
+      removes = sub(/^-/, "", list)
+      left = 0
+      # The last name is not in the defaults, so a removal cannot leave it.
+      for (i = 1; i <= count - removes; i++) if (listed(names[i], list) != removes) left = 1
+      if (!left) print NR
+    }' "$1" 2>/dev/null
 }
 
 # Traffic recorded today can be decrypted later by a quantum computer unless its key exchange is
 # post-quantum. Current SSH and OpenSSL use one by default, so this looks for what prevents it. The
 # config is read as text: "ssh -G" would run the commands in a "Match exec" line.
 audit_post_quantum() {
-  local file shown line kex kems etc=${MS_SSH_ETC:-/etc/ssh}
+  local file shown line kex version etc=${MS_SSH_ETC:-/etc/ssh}
   for file in "$HOME/.ssh/config" "$etc/ssh_config" "$etc/ssh_config.d"/*; do
     [ -f "$file" ] || continue
     shown=$file
@@ -548,13 +561,11 @@ audit_post_quantum() {
     *) finding low ssh-no-post-quantum "The ssh at $(command -v ssh) supports no post-quantum key exchange." "Update macOS, or whatever installed that ssh." ;;
   esac
   # macOS ships LibreSSL, which only a macOS update changes, so only another OpenSSL is reported.
-  case "$(openssl version 2>/dev/null)" in
-    OpenSSL\ *)
-      kems=$(openssl list -kem-algorithms 2>/dev/null)
-      case "$kems" in
-        '' | *MLKEM* | *ML-KEM*) ;;
-        *) finding low openssl-no-post-quantum "The openssl at $(command -v openssl) supports no post-quantum key exchange, which starts with OpenSSL 3.5." "Update it: brew upgrade openssl@3, or whatever installed that openssl." ;;
-      esac
+  # ML-KEM came with 3.5, and 1.1.1 cannot list its methods, so the version decides.
+  version=$(openssl version 2>/dev/null)
+  case "$version" in
+    "OpenSSL "[0-2].* | "OpenSSL "3.[0-4].*)
+      finding low openssl-no-post-quantum "The openssl at $(command -v openssl) is ${version%% (*}. Post-quantum key exchange starts with OpenSSL 3.5." "Update it: brew upgrade openssl@3, or whatever installed that openssl."
       ;;
   esac
 }

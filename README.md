@@ -182,7 +182,7 @@ Pull requests run on Linux only. The macOS job runs on `main` and on manual runs
 - Not verified: `RelaunchNotification` policy on Edge and Brave. It is the same Chromium policy as Chrome.
 - Without root, `audit` sees only the current user's listening processes.
 - `saved-login` looks only in the places those tools keep logins. A key in any other file is not found; a secret scanner such as [gitleaks](https://github.com/gitleaks/gitleaks) covers that.
-- The post-quantum checks cover key exchange in the `ssh` and `openssl` on your `PATH`. They do not check signatures, certificates, browsers, VPNs, what a server accepts, or an SSH config that yours pulls in with `Include`.
+- The post-quantum checks cover key exchange in the first `ssh` and `openssl` on mac-secure's own search path, which `EXTRA_PATH` adds to. Apple's LibreSSL, the `openssl` macOS ships, is not checked, since only a macOS update changes it. The checks do not cover signatures, certificates, browsers, VPNs, what a server accepts, or an SSH config that yours pulls in with `Include`.
 - With `PLAYWRIGHT_BROWSERS_PATH=0`, each copy of Playwright keeps its browsers in its own `node_modules`, which `audit` does not check.
 - `vulns` matches an app by the packages and binaries inside it. A vulnerability in an app's own code is reported only when the database names that app, so an app with no match is not proven clean.
 - `kMDItemLastUsedDate` is unreliable after an app is reinstalled, so `audit` makes no claim about when an app was last used.

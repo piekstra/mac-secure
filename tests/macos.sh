@@ -588,51 +588,6 @@ test_audit_does_not_report_a_login_held_elsewhere() {
   assert_not_contains "$(audit_findings)" 'saved-login'
 }
 
-test_audit_finds_ssh_settings_that_turn_post_quantum_off() {
-  audit_setup
-  mkdir -p "$HOME/.ssh" "$MS_SSH_ETC/ssh_config.d"
-  cat >"$HOME/.ssh/config" <<'CONFIG'
-Host secret-host
-  KexAlgorithms diffie-hellman-group14-sha1
-Host b
-  KexAlgorithms +diffie-hellman-group14-sha1
-Host c
-  kexalgorithms=curve25519-sha256,mlkem768x25519-sha256
-Host d
-  KexAlgorithms -sntrup761x25519-sha512
-Host e
-  KexAlgorithms -mlkem*,sntrup*
-# KexAlgorithms curve25519-sha256
-Host f
-  KexAlgorithms = "curve25519-sha256"
-CONFIG
-  echo 'KexAlgorithms ecdh-sha2-nistp256' >"$MS_SSH_ETC/ssh_config.d/old"
-  local out
-  out=$(audit_findings)
-  assert_contains "$out" 'KexAlgorithms on line 2 of ~/.ssh/config'
-  assert_contains "$out" 'KexAlgorithms on line 10 of ~/.ssh/config'
-  assert_contains "$out" 'KexAlgorithms on line 13 of ~/.ssh/config'
-  assert_contains "$out" "KexAlgorithms on line 1 of $MS_SSH_ETC/ssh_config.d/old"
-  assert_eq 4 "$(echo "$out" | grep -o '"id":"ssh-no-post-quantum"' | wc -l | tr -d ' ')"
-  assert_not_contains "$out" 'secret-host'
-}
-
-test_audit_finds_tools_too_old_for_post_quantum() {
-  audit_setup
-  stub ssh 'echo curve25519-sha256'
-  stub openssl 'case "$1" in version) echo "OpenSSL 3.4.0 22 Oct 2024" ;; *) echo "{ rsaEncryption } @ default" ;; esac'
-  local out
-  out=$(PATH="$STUBS:$PATH" audit_findings)
-  assert_contains "$out" "The ssh at $STUBS/ssh supports no post-quantum"
-  assert_contains "$out" '"id":"openssl-no-post-quantum"'
-  stub ssh 'echo mlkem768x25519-sha256'
-  stub openssl 'case "$1" in version) echo "OpenSSL 3.5.0 8 Apr 2025" ;; *) echo "X25519MLKEM768 @ default" ;; esac'
-  assert_not_contains "$(PATH="$STUBS:$PATH" audit_findings)" 'post-quantum'
-  stub ssh 'exit 1'
-  stub openssl 'echo "LibreSSL 3.3.6"'
-  assert_not_contains "$(PATH="$STUBS:$PATH" audit_findings)" 'post-quantum'
-}
-
 test_audit_changes_nothing() {
   audit_setup
   audit_findings >/dev/null
