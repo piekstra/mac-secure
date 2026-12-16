@@ -565,7 +565,7 @@ audit_post_quantum() {
   version=$(openssl version 2>/dev/null)
   case "$version" in
     "OpenSSL "[0-2].* | "OpenSSL "3.[0-4].*)
-      finding low openssl-no-post-quantum "The openssl at $(command -v openssl) is ${version%% (*}. Post-quantum key exchange starts with OpenSSL 3.5." "Update it: brew upgrade openssl@3, or whatever installed that openssl."
+      finding low openssl-no-post-quantum "The openssl at $(command -v openssl) is ${version%% (*}. Post-quantum key exchange starts with OpenSSL 3.5." "Update or remove that copy with whatever installed it. From Homebrew, brew install openssl@3 gives a current one."
       ;;
   esac
 }
